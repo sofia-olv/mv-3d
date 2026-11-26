@@ -1,0 +1,18 @@
+# Переводы строк. В репозитории тексты хранятся с LF, а в рабочей копии
+# на Windows git сам делает CRLF — это настройка text=auto.
+* text=auto
+
+# Скрипты bash — всегда LF, и на Windows тоже: с CRLF bash спотыкается
+# о символ \r уже на первой строке.
+*.sh text eol=lf
+
+# Файлы cmd — всегда CRLF: с одними LF cmd иногда теряет начало строк.
+*.cmd text eol=crlf
+
+# Двоичные файлы git не должен трогать никогда.
+*.png binary
+*.jpg binary
+*.ico binary
+*.pdf binary
+*.docx binary
+*.pptx binary

@@ -1,0 +1,28 @@
+# Сборка CMake и продукты компиляции
+build*/
+cmake-build-*/
+out/
+*.o
+*.obj
+*.exe
+*.a
+*.lib
+*.dll
+*.pdb
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CMakeUserPresets.json
+
+# Дистрибутив
+distr/
+
+# Редакторы и система
+__pycache__/
+.vs/
+.vscode/
+.idea/
+*.user
+*.swp
+Thumbs.db
+desktop.ini
