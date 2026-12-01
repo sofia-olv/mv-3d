@@ -14,7 +14,7 @@ namespace {
 const wchar_t kWindowClass[] = L"MolviewWindow";
 
 // Номера элементов окна: по ним WM_COMMAND сообщает, кто его прислал.
-// Кнопке — стандартный номер IDOK, как у кнопки «OK» в диалогах Windows.
+// Кнопке дан номер IDOK — тогда Enter в поле ввода нажимает и её.
 constexpr int kListId = 101;
 constexpr int kPairsId = 102;
 constexpr int kOrbitalsId = 103;
@@ -22,6 +22,23 @@ constexpr int kAnglesId = 104;
 
 constexpr int kPanelWidth = 380;  // ширина левой колонки при масштабе 100%
 constexpr int kListHeight = 250;
+
+// Где поле разбора может перенести строку: только на пробеле. Без этой
+// функции Windows при английских региональных настройках считает русские
+// буквы «не буквами» и рвёт слова посередине: «располо-жены».
+int CALLBACK BreakAtSpaces(LPWSTR text, int position, int length, int action) {
+  const auto is_space = [&](int index) {
+    return text[index] == L' ' || text[index] == L'\r' || text[index] == L'\n';
+  };
+  if (action == WB_ISDELIMITER) return is_space(position);
+  if (action == WB_LEFT) {
+    while (position > 0 && is_space(position - 1)) --position;   // пробелы
+    while (position > 0 && !is_space(position - 1)) --position;  // слово
+    return position;
+  }
+  while (position < length && !is_space(position)) ++position;  // WB_RIGHT
+  return position;
+}
 
 }  // namespace
 
@@ -56,8 +73,12 @@ bool MainWindow::Create(HINSTANCE instance, const chem::Tables& tables,
 int MainWindow::Run() {
   MSG message;
   while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-    TranslateMessage(&message);
-    DispatchMessageW(&message);
+    // IsDialogMessage даёт окну повадки диалога: Tab переходит между
+    // элементами, а Enter нажимает кнопку с номером IDOK
+    if (!IsDialogMessageW(hwnd_, &message)) {
+      TranslateMessage(&message);
+      DispatchMessageW(&message);
+    }
   }
   return static_cast<int>(message.wParam);
 }
@@ -91,6 +112,10 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
     case WM_COMMAND:
       OnCommand(LOWORD(wparam), HIWORD(wparam));
       return 0;
+    case WM_GETMINMAXINFO:
+      reinterpret_cast<MINMAXINFO*>(lparam)->ptMinTrackSize =
+          POINT{Pixels(900), Pixels(600)};
+      return 0;
     case WM_DESTROY:
       DeleteObject(font_);
       PostQuitMessage(0);
@@ -114,21 +139,26 @@ void MainWindow::CreateControls() {
   font_ = CreateFontW(-Pixels(15), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                       DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
                       CLEARTYPE_QUALITY, DEFAULT_PITCH, L"Segoe UI");
-  input_ = AddControl(L"EDIT", L"", WS_BORDER | ES_AUTOHSCROLL, 0);
-  button_ = AddControl(L"BUTTON", L"Показать", BS_PUSHBUTTON, IDOK);
-  list_ =
-      AddControl(L"LISTBOX", L"", WS_BORDER | WS_VSCROLL | LBS_NOTIFY, kListId);
-  pairs_box_ =
-      AddControl(L"BUTTON", L"Неподелённые пары", BS_AUTOCHECKBOX, kPairsId);
-  orbitals_box_ = AddControl(L"BUTTON", L"Гибридные орбитали", BS_AUTOCHECKBOX,
-                             kOrbitalsId);
-  angles_box_ =
-      AddControl(L"BUTTON", L"Валентные углы", BS_AUTOCHECKBOX, kAnglesId);
+  const DWORD tab = WS_TABSTOP;
+  input_ = AddControl(L"EDIT", L"", WS_BORDER | tab | ES_AUTOHSCROLL, 0);
+  button_ = AddControl(L"BUTTON", L"Показать", tab | BS_DEFPUSHBUTTON, IDOK);
+  list_ = AddControl(L"LISTBOX", L"", WS_BORDER | tab | WS_VSCROLL | LBS_NOTIFY,
+                     kListId);
+  pairs_box_ = AddControl(L"BUTTON", L"Неподелённые пары",
+                          tab | BS_AUTOCHECKBOX, kPairsId);
+  orbitals_box_ = AddControl(L"BUTTON", L"Гибридные орбитали",
+                             tab | BS_AUTOCHECKBOX, kOrbitalsId);
+  angles_box_ = AddControl(L"BUTTON", L"Валентные углы", tab | BS_AUTOCHECKBOX,
+                           kAnglesId);
   text_ = AddControl(L"EDIT", L"",
                      WS_BORDER | WS_VSCROLL | ES_MULTILINE | ES_READONLY, 0);
 
   SendMessageW(pairs_box_, BM_SETCHECK, BST_CHECKED, 0);
   SendMessageW(angles_box_, BM_SETCHECK, BST_CHECKED, 0);
+  SendMessageW(input_, EM_SETCUEBANNER, TRUE,
+               reinterpret_cast<LPARAM>(L"Формула или название"));
+  SendMessageW(text_, EM_SETWORDBREAKPROC, 0,
+               reinterpret_cast<LPARAM>(BreakAtSpaces));
 }
 
 // Список молекул из таблицы. При запуске показана вода — на ней видно всё
