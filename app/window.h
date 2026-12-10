@@ -1,5 +1,5 @@
 // ГЛАВНОЕ ОКНО: слева — ввод, список молекул, переключатели и текст
-// разбора, справа — место для трёхмерной модели. Всё слева — стандартные
+// разбора, справа — сцена VTK. Всё слева — стандартные
 // элементы Windows (поле ввода, кнопка, список, флажки), рисует их сама
 // Windows.
 
@@ -11,6 +11,7 @@
 #endif
 #include <windows.h>
 
+#include "app/scene.h"
 #include "chem/api.h"
 
 namespace molview {
@@ -58,6 +59,7 @@ class MainWindow {
   HWND text_ = nullptr;
   HFONT font_ = nullptr;
   double scale_ = 1.0;
+  Scene scene_;
 };
 
 }  // namespace molview

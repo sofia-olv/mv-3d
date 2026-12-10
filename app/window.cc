@@ -104,6 +104,7 @@ LRESULT MainWindow::Handle(UINT message, WPARAM wparam, LPARAM lparam) {
   switch (message) {
     case WM_CREATE:
       CreateControls();
+      scene_.Create(hwnd_);
       FillList();
       return 0;
     case WM_SIZE:
@@ -187,8 +188,8 @@ void MainWindow::Select(const chem::MoleculeEntry& molecule) {
   ShowMolecule(molecule);
 }
 
-// Раскладка: левая колонка сверху вниз, справа — место для модели.
-void MainWindow::Layout(int /*width*/, int height) {
+// Раскладка: левая колонка сверху вниз, сцена — всё остальное.
+void MainWindow::Layout(int width, int height) {
   const int gap = Pixels(10);
   const int panel = Pixels(kPanelWidth);
   const int row = Pixels(30);
@@ -207,6 +208,7 @@ void MainWindow::Layout(int /*width*/, int height) {
   }
   top += gap;
   MoveWindow(text_, gap, top, panel, height - top - gap, TRUE);
+  scene_.Place(panel + 2 * gap, gap, width - panel - 3 * gap, height - 2 * gap);
 }
 
 void MainWindow::OnCommand(int control_id, int notification) {
@@ -246,6 +248,7 @@ void MainWindow::ShowMolecule(const chem::MoleculeEntry& molecule) {
     return;
   }
   SetWindowTextW(text_, ToWide(Describe(*tables_, analysis)).c_str());
+  scene_.Show(*tables_, analysis);
 }
 
 int MainWindow::Pixels(int size) const {
