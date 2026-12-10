@@ -62,6 +62,15 @@ void CheckToLower(Checker& checker) {
   Expect("ToLower(«Ёлка»)", chem::ToLower("Ёлка"), "елка", checker);
 }
 
+void CheckFormulas(Checker& checker) {
+  std::printf("\nSubscript и PrettyFormula — формула с индексами\n");
+  Expect("Subscript(12)", chem::Subscript(12), "₁₂", checker);
+  Expect("PrettyFormula(«H2O»)", chem::PrettyFormula("H2O"), "H₂O", checker);
+  Expect("PrettyFormula(«CH2Cl2»)", chem::PrettyFormula("CH2Cl2"), "CH₂Cl₂",
+         checker);
+  Expect("PrettyFormula(«NH4+»)", chem::PrettyFormula("NH4+"), "NH₄⁺", checker);
+}
+
 }  // namespace
 
 int main() {
@@ -70,5 +79,6 @@ int main() {
   Checker checker;
   CheckTrimAndSplit(checker);
   CheckToLower(checker);
+  CheckFormulas(checker);
   return checker.Finish();
 }

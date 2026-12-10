@@ -63,4 +63,28 @@ std::string ToLower(const std::string& text) {
   return lower;
 }
 
+std::string Subscript(int number) {
+  static const char* const kDigits[] = {"₀", "₁", "₂", "₃", "₄",
+                                        "₅", "₆", "₇", "₈", "₉"};
+  std::string result;
+  for (char digit : std::to_string(number)) result += kDigits[digit - '0'];
+  return result;
+}
+
+std::string PrettyFormula(const std::string& formula) {
+  std::string pretty;
+  for (char symbol : formula) {
+    if (symbol >= '0' && symbol <= '9') {
+      pretty += Subscript(symbol - '0');
+    } else if (symbol == '+') {
+      pretty += "⁺";
+    } else if (symbol == '-') {
+      pretty += "⁻";
+    } else {
+      pretty += symbol;
+    }
+  }
+  return pretty;
+}
+
 }  // namespace chem
