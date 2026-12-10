@@ -21,6 +21,12 @@ std::vector<std::string> SplitWords(const std::string& text);
 // Нижний регистр для латиницы и кириллицы. Ё превращается в е.
 std::string ToLower(const std::string& text);
 
+// Число подстрочными цифрами: 2 → «₂».
+std::string Subscript(int number);
+
+// Формула с подстрочными цифрами и надстрочным зарядом: «NH4+» → «NH₄⁺».
+std::string PrettyFormula(const std::string& formula);
+
 }  // namespace chem
 
 #endif  // CORE_TEXT_H_
