@@ -1,6 +1,6 @@
-// Чтение таблицы элементов data/elements.txt и поиск элемента.
+// Чтение таблиц data/elements.txt и data/molecules.txt и поиск элемента.
 //
-// Формат таблицы простой: одна строка — одна запись, поля через «|»,
+// Формат таблиц простой: одна строка — одна запись, поля через «|»,
 // строки с «#» — комментарии. Разбирается он стандартными средствами:
 // getline читает строку, Split режет её на поля.
 //
@@ -23,8 +23,9 @@ namespace chem {
 
 namespace {
 
-constexpr std::size_t kTableFields = 6;  // полей в строке таблицы
+constexpr std::size_t kTableFields = 6;  // полей в строке обеих таблиц
 constexpr std::size_t kMaxElements = 118;
+constexpr std::size_t kMaxMolecules = 1000;
 
 // Строка таблицы: откуда она (для сообщений об ошибках) и её поля.
 struct Row {
@@ -183,21 +184,71 @@ bool ParseElement(const Row& row, ElementInfo& element, std::string& error) {
   return reader.ok();
 }
 
-// Прочитать таблицу элементов целиком. Строк в ней должно быть не больше
-// kMaxElements.
-bool ReadElements(const std::filesystem::path& path,
-                  std::vector<ElementInfo>& elements, std::string& error) {
+// «=O» → кислород двойной связью, «#N» → азот тройной, «H» → водород
+// одинарной.
+Ligand ParseLigand(const std::string& text) {
+  Ligand ligand;
+  ligand.element = text;
+  if (text[0] == '=' || text[0] == '#') {
+    ligand.order = text[0] == '=' ? 2 : 3;
+    ligand.element = text.substr(1);
+  }
+  return ligand;
+}
+
+// Опыт: «H-O-H 104.5» или прочерк.
+void ParseExperiment(const Row& row, FieldReader& reader,
+                     MoleculeEntry& molecule) {
+  const std::vector<std::string> parts = SplitWords(row.fields[5]);
+  if (parts.size() == 1 && parts[0] == "-") return;
+  if (parts.size() != 2) {
+    reader.Fail("опыт пишется как «H-O-H 104.5» или прочерком");
+    return;
+  }
+  molecule.has_experiment = true;
+  molecule.experiment_label = parts[0];
+  molecule.experiment_angle = reader.Real(parts[1], "опытный угол", 0, 180);
+}
+
+bool ParseMolecule(const Row& row, MoleculeEntry& molecule,
+                   std::string& error) {
+  FieldReader reader(row);
+  molecule.name = row.fields[0];
+  molecule.formula = row.fields[1];
+  molecule.center = row.fields[2];
+  if (molecule.name.empty() || molecule.formula.empty()) {
+    reader.Fail("нет названия или формулы");
+  }
+  for (const std::string& word : SplitWords(row.fields[3])) {
+    molecule.ligands.push_back(ParseLigand(word));
+  }
+  if (molecule.ligands.size() < 2 || molecule.ligands.size() > 4) {
+    reader.Fail("лигандов должно быть от 2 до 4, а их " +
+                std::to_string(molecule.ligands.size()));
+  }
+  molecule.charge = reader.Integer(row.fields[4], "заряд", -1, 1);
+  ParseExperiment(row, reader, molecule);
+  error = reader.error();
+  return reader.ok();
+}
+
+// Прочитать таблицу целиком: каждую строку разбирает parse — ParseElement
+// или ParseMolecule. Строк в таблице должно быть не больше max_rows.
+template <typename Entry>
+bool ReadTable(const std::filesystem::path& path, std::size_t max_rows,
+               bool (*parse)(const Row&, Entry&, std::string&),
+               std::vector<Entry>& entries, std::string& error) {
   std::vector<Row> rows;
   if (!ReadRows(path, rows, error)) return false;
-  if (rows.size() > kMaxElements) {
+  if (rows.size() > max_rows) {
     error = path.filename().u8string() + ": записей больше, чем " +
-            std::to_string(kMaxElements);
+            std::to_string(max_rows);
     return false;
   }
   for (const Row& row : rows) {
-    ElementInfo element;
-    if (!ParseElement(row, element, error)) return false;
-    elements.push_back(element);
+    Entry entry;
+    if (!parse(row, entry, error)) return false;
+    entries.push_back(entry);
   }
   return true;
 }
@@ -208,7 +259,10 @@ bool LoadTables(const std::string& folder, Tables& tables, std::string& error) {
   tables = Tables();
   std::filesystem::path data;
   return FindDataFolder(folder, data, error) &&
-         ReadElements(data / "elements.txt", tables.elements, error);
+         ReadTable(data / "elements.txt", kMaxElements, ParseElement,
+                   tables.elements, error) &&
+         ReadTable(data / "molecules.txt", kMaxMolecules, ParseMolecule,
+                   tables.molecules, error);
 }
 
 const ElementInfo* FindElement(const Tables& tables,
