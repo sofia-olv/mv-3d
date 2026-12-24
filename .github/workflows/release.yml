@@ -33,6 +33,7 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-vtk
+            mingw-w64-ucrt-x86_64-nlohmann-json
 
       - name: Собрать программу и прогнать тесты
         shell: msys2 {0}
