@@ -23,16 +23,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Настроить MSYS2 (MINGW64) и установить VTK
+      - name: Настроить MSYS2 (UCRT64) и установить VTK
         uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-vtk
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-vtk
 
       - name: Собрать программу и прогнать тесты
         shell: msys2 {0}
@@ -57,10 +57,10 @@ jobs:
             [ -n "$lib" ] || continue
             cp "$lib" distr/
             copied=$((copied + 1))
-          done < <(ldd build/molview.exe | awk '{print $3}' | grep -i '^/mingw64/' | sort -u)
+          done < <(ldd build/molview.exe | awk '{print $3}' | grep -i '^/ucrt64/' | sort -u)
 
           if [ "$copied" -eq 0 ]; then
-            echo "ОШИБКА: ldd не нашёл библиотек из /mingw64" >&2
+            echo "ОШИБКА: ldd не нашёл библиотек из /ucrt64" >&2
             exit 1
           fi
 
@@ -89,7 +89,7 @@ jobs:
           awk 'BEGIN { printf "\357\273\277" } { printf "%s\r\n", $0 }' distr/ЧИТАЙ.txt > distr/ЧИТАЙ.txt.tmp
           mv distr/ЧИТАЙ.txt.tmp distr/ЧИТАЙ.txt
 
-          leftover=$(cd distr && ldd molview.exe | awk '{print $3}' | grep -i '^/mingw64/' || true)
+          leftover=$(cd distr && ldd molview.exe | awk '{print $3}' | grep -i '^/ucrt64/' || true)
           missing=$(cd distr && ldd molview.exe | grep -i 'not found' || true)
           if [ -n "$leftover" ] || [ -n "$missing" ]; then
             echo "ОШИБКА: дистрибутив неполон" >&2
@@ -98,7 +98,7 @@ jobs:
             exit 1
           fi
 
-          vtk_ver=$(pacman -Q mingw-w64-x86_64-vtk | awk '{print $2}' || true)
+          vtk_ver=$(pacman -Q mingw-w64-ucrt-x86_64-vtk | awk '{print $2}' || true)
           echo "dll_count=$copied" >> "$GITHUB_OUTPUT"
           echo "vtk_version=$vtk_ver" >> "$GITHUB_OUTPUT"
           echo "Собрано DLL: $copied, VTK: $vtk_ver"
