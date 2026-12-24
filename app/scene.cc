@@ -1,6 +1,7 @@
 #include "app/scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -10,10 +11,19 @@
 #include <vtkMolecule.h>
 #include <vtkMoleculeMapper.h>
 #include <vtkObjectFactory.h>
+#include <vtkPolyDataMapper.h>
+#include <vtkProperty.h>
+#include <vtkSphereSource.h>
 
 namespace molview {
 
 namespace {
+
+using chem::Vec3;
+
+// Цвета в долях единицы: красный, зелёный, синий.
+constexpr double kPairColor[3] = {0.45, 0.72, 1.00};
+constexpr double kElectronColor[3] = {1.00, 1.00, 1.00};
 
 // Стиль мыши: вращение, приближение и сдвиг — как у стандартного
 // vtkInteractorStyleTrackballCamera, но без клавиш. Стандартный стиль по
@@ -26,6 +36,13 @@ class QuietStyle : public vtkInteractorStyleTrackballCamera {
   void OnChar() override {}
 };
 vtkStandardNewMacro(QuietStyle);
+
+// Любой единичный вектор, перпендикулярный direction.
+Vec3 Perpendicular(const Vec3& direction) {
+  const Vec3 helper =
+      std::fabs(direction.z) < 0.9 ? Vec3{0, 0, 1} : Vec3{1, 0, 0};
+  return chem::Normalize(chem::Cross(direction, helper));
+}
 
 }  // namespace
 
@@ -92,6 +109,7 @@ void Scene::AimCamera() {
 void Scene::Rebuild() {
   renderer_->RemoveAllViewProps();
   AddMolecule();
+  AddLonePairs();
 }
 
 // Шары и связи: переносим атомы и связи в vtkMolecule, остальное делает
@@ -99,7 +117,7 @@ void Scene::Rebuild() {
 void Scene::AddMolecule() {
   vtkNew<vtkMolecule> molecule;
   for (std::size_t k = 0; k < analysis_.atoms.size(); ++k) {
-    const chem::Vec3& position = analysis_.atoms[k].position;
+    const Vec3& position = analysis_.atoms[k].position;
     molecule->AppendAtom(static_cast<uint16_t>(atom_numbers_[k]), position.x,
                          position.y, position.z);
   }
@@ -117,6 +135,42 @@ void Scene::AddMolecule() {
   vtkNew<vtkActor> actor;
   actor->SetMapper(mapper);
   renderer_->AddActor(actor);
+}
+
+// Облако пары — полупрозрачная сфера, внутри два электрона.
+void Scene::AddLonePairs() {
+  for (const Vec3& direction : analysis_.lone_pair_dirs) {
+    const Vec3 center = direction * 0.85;
+    const Vec3 side = Perpendicular(direction) * 0.11;
+    AddSphere(center, 0.30, kPairColor, 0.45);
+    AddSphere(center + side, 0.05, kElectronColor, 1.0);
+    AddSphere(center - side, 0.05, kElectronColor, 1.0);
+  }
+}
+
+void Scene::AddSphere(const Vec3& center, double radius, const double color[3],
+                      double opacity) {
+  vtkNew<vtkSphereSource> sphere;
+  sphere->SetCenter(center.x, center.y, center.z);
+  sphere->SetRadius(radius);
+  sphere->SetThetaResolution(32);
+  sphere->SetPhiResolution(32);
+  AddShape(sphere->GetOutputPort(), color, opacity);
+}
+
+// Последние два звена схемы «источник → маппер → актор»: форма с выхода
+// источника получает цвет и прозрачность и ставится в сцену. Актор
+// возвращается, чтобы можно было донастроить его.
+vtkActor* Scene::AddShape(vtkAlgorithmOutput* shape, const double color[3],
+                          double opacity) {
+  vtkNew<vtkPolyDataMapper> mapper;
+  mapper->SetInputConnection(shape);
+  vtkNew<vtkActor> actor;
+  actor->SetMapper(mapper);
+  actor->GetProperty()->SetColor(color[0], color[1], color[2]);
+  actor->GetProperty()->SetOpacity(opacity);
+  renderer_->AddActor(actor);
+  return actor.Get();  // актор держит сцена: он живёт и после выхода
 }
 
 }  // namespace molview
