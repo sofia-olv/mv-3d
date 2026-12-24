@@ -1,0 +1,184 @@
+name: Сборка и релиз (Windows)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Сборка molview (Windows x64)
+    runs-on: windows-latest
+
+    steps:
+      - name: Получить код репозитория
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Настроить MSYS2 (MINGW64) и установить VTK
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-vtk
+
+      - name: Собрать программу и прогнать тесты
+        shell: msys2 {0}
+        run: |
+          cmake -B build -G Ninja
+          cmake --build build
+          ctest --test-dir build --output-on-failure
+
+      - name: Собрать самодостаточный дистрибутив (distr)
+        id: distr
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          rm -rf distr
+          mkdir -p distr/data
+
+          cp build/molview.exe distr/
+          cp data/*.txt distr/data/
+
+          copied=0
+          while read -r lib; do
+            [ -n "$lib" ] || continue
+            cp "$lib" distr/
+            copied=$((copied + 1))
+          done < <(ldd build/molview.exe | awk '{print $3}' | grep -i '^/mingw64/' | sort -u)
+
+          if [ "$copied" -eq 0 ]; then
+            echo "ОШИБКА: ldd не нашёл библиотек из /mingw64" >&2
+            exit 1
+          fi
+
+          cat > distr/ЧИТАЙ.txt <<'EOF'
+          СТРОЕНИЕ МОЛЕКУЛ — гибридизация и валентные углы по теории Гиллеспи
+
+          Запуск: molview.exe
+
+          Ставить ничего не нужно. Все библиотеки лежат в этой же папке, поэтому
+          папку надо копировать ЦЕЛИКОМ — один molview.exe без соседних файлов
+          не запустится.
+
+          Что внутри:
+            molview.exe   программа
+            data/         таблицы элементов и молекул, без них не работает;
+                          molecules.txt можно пополнять в «Блокноте»
+            *.dll         VTK и стандартные библиотеки C++
+
+          Требуется: Windows 10 или 11, 64 бита, видеокарта с OpenGL 3.2.
+
+          Управление: введите формулу (H2O) или название (вода) и нажмите Enter —
+          или выберите молекулу в списке. В окне модели перетаскивание мышью
+          поворачивает молекулу, колесо приближает. Флажки слева включают облака
+          неподелённых пар, гибридные орбитали и валентные углы.
+          EOF
+          awk 'BEGIN { printf "\357\273\277" } { printf "%s\r\n", $0 }' distr/ЧИТАЙ.txt > distr/ЧИТАЙ.txt.tmp
+          mv distr/ЧИТАЙ.txt.tmp distr/ЧИТАЙ.txt
+
+          leftover=$(cd distr && ldd molview.exe | awk '{print $3}' | grep -i '^/mingw64/' || true)
+          missing=$(cd distr && ldd molview.exe | grep -i 'not found' || true)
+          if [ -n "$leftover" ] || [ -n "$missing" ]; then
+            echo "ОШИБКА: дистрибутив неполон" >&2
+            echo "$leftover" >&2
+            echo "$missing" >&2
+            exit 1
+          fi
+
+          vtk_ver=$(pacman -Q mingw-w64-x86_64-vtk | awk '{print $2}' || true)
+          echo "dll_count=$copied" >> "$GITHUB_OUTPUT"
+          echo "vtk_version=$vtk_ver" >> "$GITHUB_OUTPUT"
+          echo "Собрано DLL: $copied, VTK: $vtk_ver"
+
+      - name: Упаковать ZIP и подготовить описание релиза
+        id: pack
+        shell: pwsh
+        env:
+          VTK_VERSION: ${{ steps.distr.outputs.vtk_version }}
+        run: |
+          $msk = [System.DateTimeOffset]::UtcNow.ToOffset([System.TimeSpan]::FromHours(3)).Date
+          $daysToSunday = (7 - [int]$msk.DayOfWeek) % 7
+          $sunday = $msk.AddDays($daysToSunday)
+
+          $tag = $sunday.ToString("yyyy-MM-dd")
+          $title = "Сборка (неделя до $($sunday.ToString('dd.MM.yyyy')))"
+          $zipName = "molview-$tag-win64.zip"
+          $zipPath = "build/$zipName"
+          $rootFolder = "molview-$tag"
+
+          python -c @"
+          import pathlib, zipfile
+          dist = pathlib.Path('distr')
+          with zipfile.ZipFile('$zipPath', 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
+              for p in sorted(dist.rglob('*')):
+                  if p.is_file():
+                      zf.write(p, arcname=str(pathlib.Path('$rootFolder') / p.relative_to(dist)))
+          "@
+
+          [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+          $headShort = (git rev-parse --short HEAD).Trim()
+          $allTags = @(git tag --sort=-creatordate | Where-Object { $_ -and $_ -ne $tag })
+          $revRange = if ($allTags.Count -gt 0) { "$($allTags[0])..HEAD" } else { "HEAD" }
+          $commits = @(git -c core.quotepath=false -c i18n.logOutputEncoding=utf-8 log $revRange --no-merges --pretty="format:- %s (%an)" -n 15)
+
+          $lines = @(
+            "Готовая сборка программы **«Гибридизация молекул в 3D»** для Windows (64-bit).",
+            "",
+            "### Как запустить",
+            "1. Скачайте архив **``$zipName``** ниже.",
+            "2. **Распакуйте его полностью** в любую папку (прямо из ZIP программа не найдёт библиотеки).",
+            "3. Запустите ``molview.exe``.",
+            "",
+            "Установка MSYS2 и VTK не требуется — все библиотеки лежат внутри папки. Нужны Windows 10/11 (64-bit) и видеокарта с поддержкой OpenGL 3.2."
+          )
+          if ($commits.Count -gt 0) {
+            $lines += ""
+            $lines += "### Что вошло в сборку"
+            $lines += $commits
+          }
+          $meta = "Коммит ``main``: ``$headShort``"
+          if ($env:VTK_VERSION) { $meta += " · VTK: ``$($env:VTK_VERSION)``" }
+          $lines += ""
+          $lines += "---"
+          $lines += $meta
+
+          [System.IO.File]::WriteAllLines("build/release-body.md", $lines, [System.Text.UTF8Encoding]::new($false))
+
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "title=$title" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "zip_path=$zipPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+      - name: Опубликовать или обновить GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.pack.outputs.tag }}
+          TITLE: ${{ steps.pack.outputs.title }}
+          ZIP_PATH: ${{ steps.pack.outputs.zip_path }}
+        run: |
+          $ErrorActionPreference = "Continue"
+          gh release view $env:TAG *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = "Stop"
+
+          if ($exists) {
+            git tag -f $env:TAG HEAD
+            git push -f origin "refs/tags/$($env:TAG)"
+            gh release edit $env:TAG --title $env:TITLE --notes-file build/release-body.md
+            gh release upload $env:TAG $env:ZIP_PATH --clobber
+          } else {
+            gh release create $env:TAG $env:ZIP_PATH --target main --title $env:TITLE --notes-file build/release-body.md
+          }
